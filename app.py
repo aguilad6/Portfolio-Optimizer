@@ -24,6 +24,8 @@ yearlyReturns = (1+returns).prod()-1 #this calculates the decimal ratio/percenta
 print(yearlyReturns)
 print(annual_std)
 
+####
+
 n = len(tickers)#this is the number of stocks that we have
 step = 0.05#this is the step size for the weight increments
 weight_options = np.arange(0,1+step,step)
@@ -53,12 +55,86 @@ print(best_return)
 print(best_vol)
 print(best_sharpe)
 
-
 # Example scatter plot of all portfolios
-returns = [r[1] for r in results]
+returnsoutput = [r[1] for r in results]
 vols = [r[2] for r in results]
-plt.scatter(vols, returns, c='blue', alpha=0.5)
+plt.scatter(vols, returnsoutput, c='blue', alpha=0.5)
 plt.scatter(best_vol, best_return, c='red', marker='*', s=200)  # highlight best Sharpe
+plt.xlabel('Volatility')
+plt.ylabel('Return')
+plt.show()
+#the above code uses a brute force algorithm to find the efficiency frontier
+
+
+
+#newstuff
+expectedReturns = returns.mean()*252#gets the expected average annual return per asset not just the cumulative return
+
+cov_matrix = returns.cov()*252 #annualized covariance matrix
+
+
+####
+#into the minimize function we don't pass in a single sharpe ratio number or cov matrix or yearlyReturns, we pass in functions that it computes at each step of the way
+def portfolio_return(weights,returns):
+  return np.dot(weights,returns)
+
+def portfolio_volatility(weights,cov_matrix):
+  return np.sqrt(np.dot(weights.T,np.dot(cov_matrix,weights)))
+
+def neg_sharpe_ratio(weights,returns,cov_matrix,risk_free=0.02):
+  returns = portfolio_return(weights,returns)
+  volatility = portfolio_volatility(weights,cov_matrix)
+  return -(returns-risk_free)/volatility
+
+###Setup
+n_assets = len(yearlyReturns)#number of assets we are using
+x0 = np.ones(n_assets)/n_assets
+bounds = [(0,1) for _ in range(n_assets)]
+constraints = {'type': 'eq',
+               'fun': lambda w: np.sum(w)-1}
+
+#Optimize
+result = minimize(fun = neg_sharpe_ratio,
+                  x0 = x0,
+                  args = (yearlyReturns,cov_matrix,0.02),
+                  method = 'SLSQP',
+                  bounds = bounds,
+                  constraints = constraints)
+
+optimal_weights = result.x
+optimal_sharpe = -(result.fun)
+optimal_return = np.dot(optimal_weights,yearlyReturns)
+optimal_volatility = np.sqrt(np.dot(optimal_weights.T,np.dot(cov_matrix,optimal_weights)))
+print(optimal_weights)
+print(optimal_sharpe)
+#now for these weights I should run 
+
+Rmin = expectedReturns.min()
+Rmax = expectedReturns.max()
+num_points = 100
+target_returns = np.linspace(Rmin,Rmax,num_points)
+portfolios = []#data we want to record about each thing weights, Target Return, and corresponding minimum volatility
+
+for R in target_returns:
+  constraints = [
+    {'type': 'eq', 'fun': lambda w: np.sum(w)-1},
+    {'type': 'eq', 'fun': lambda w, target=R: np.dot(w,yearlyReturns)-target}
+  ]
+  result = minimize(fun = portfolio_volatility,
+                    x0 = x0,
+                    args = (cov_matrix),
+                    method = 'SLSQP',
+                    bounds= bounds,
+                    constraints = constraints)
+  weights= result.x 
+  volatility = result.fun
+  portfolios.append((weights,R,volatility)) 
+print(portfolios)
+
+returnsoutput = [r[1] for r in portfolios]
+vols = [r[2] for r in portfolios]
+plt.scatter(vols, returnsoutput, c='blue', alpha=0.5)
+plt.scatter(optimal_volatility, optimal_return, c='red', marker='*', s=200)  # highlight best Sharpe
 plt.xlabel('Volatility')
 plt.ylabel('Return')
 plt.show()
